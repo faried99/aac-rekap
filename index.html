@@ -57,7 +57,7 @@
     <p class="catatan">Jenis tes ditebak dari nilai maksimal, batas waktu, dan jumlah butir. Ubah bila keliru. Pilih "lewati" untuk aktivitas yang tidak direkap.</p>
     <div class="gulir"><table id="tabAkt"></table></div>
     <h2>Peserta</h2>
-    <p class="catatan">JK dipakai untuk batas norma HEXACO. Moodle tidak menyimpan JK, jadi isi di sini.</p>
+    <p class="catatan kolomJk">JK dipakai untuk batas norma HEXACO, jadi hanya perlu diisi bila ada tes HEXACO.</p>
     <div class="gulir"><table id="tabPes"></table></div>
     <button id="tarik">Tarik dan hitung nilai</button>
   </section>
@@ -181,13 +181,20 @@ $('baca').onclick = async () => {
     else { const g = tebakJk(p.nama); p.jkIsi = g; p.jkSumber = g ? 'tebakan dari nama, cek' : 'belum diketahui' }
   }
   const nSumber = s => info.peserta.filter(p => p.jkSumber === s).length
-  $('tabPes').innerHTML = `<tr><td colspan="4" class="catatan">JK: ${nSumber('profil Moodle')} dari profil Moodle, ${nSumber('NIK')} dari NIK,
+  $('tabPes').innerHTML = `<tr class="kolomJk"><td colspan="4" class="catatan">JK: ${nSumber('profil Moodle')} dari profil Moodle, ${nSumber('NIK')} dari NIK,
       ${nSumber('tebakan dari nama, cek')} tebakan dari nama (kuning, mohon dicek), ${nSumber('belum diketahui')} belum diketahui (merah).
       <button type="button" class="dua" id="kosongL">Kosong jadi L</button><button type="button" class="dua" id="kosongP">Kosong jadi P</button></td></tr>
-    <tr><th>Username</th><th>Nama</th><th>JK</th><th>Sumber</th></tr>` + info.peserta.map((p, i) => `
+    <tr><th>Username</th><th>Nama</th><th class="kolomJk">JK</th><th class="kolomJk">Sumber</th></tr>` + info.peserta.map((p, i) => `
     <tr style="background:${p.jkSumber.startsWith('tebakan') ? '#fef9c3' : p.jkSumber === 'belum diketahui' ? '#fee2e2' : 'transparent'}"><td>${esc(p.username)}</td><td>${esc(p.nama)}</td>
-    <td><select data-i="${i}" class="jk"><option value="">?</option><option ${p.jkIsi === 'L' ? 'selected' : ''}>L</option><option ${p.jkIsi === 'P' ? 'selected' : ''}>P</option></select></td>
-    <td class="catatan">${esc(p.jkSumber)}</td></tr>`).join('')
+    <td class="kolomJk"><select data-i="${i}" class="jk"><option value="">?</option><option ${p.jkIsi === 'L' ? 'selected' : ''}>L</option><option ${p.jkIsi === 'P' ? 'selected' : ''}>P</option></select></td>
+    <td class="catatan kolomJk">${esc(p.jkSumber)}</td></tr>`).join('')
+  // Kolom JK hanya tampil bila ada aktivitas berjenis HEXACO.
+  const aturJk = () => {
+    const ada = [...document.querySelectorAll('select.jenis')].some(x => x.value === 'hexaco')
+    document.querySelectorAll('.kolomJk').forEach(el => { el.hidden = !ada })
+  }
+  document.querySelectorAll('select.jenis').forEach(x => x.addEventListener('change', aturJk))
+  aturJk()
   for (const g of ['L', 'P']) $('kosong' + g).onclick = () => document.querySelectorAll('select.jk').forEach(s => { if (!s.value) s.value = g })
   $('langkah2').hidden = false
   status(`Grup ${info.grup.nama}: ${info.peserta.length} peserta, ${akt.length} aktivitas di ${info.bagian.length} bagian.`, 'ok')
