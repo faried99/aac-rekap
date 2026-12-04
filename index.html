@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Rekap Psikotes dari Moodle · AAC</title>
+
 <style>
   :root { --tinta: #1f2937; --pudar: #6b7280; --garis: #d1d5db; --latar: #f8fafc; --aksen: #1d4ed8; --merah: #b91c1c; --hijau: #15803d; }
   * { box-sizing: border-box; }
@@ -225,14 +226,19 @@ $('tarik').onclick = async () => {
   // ("Verbal 20, Numerik 15, Penalaran 15") atau rentang ("Verbal:1-20, ..."). Susunan disimpan per kuis.
   for (const [i, a] of akt.entries()) {
     if (a.jenis !== 'tpa') continue
-    const bag = a.subtes.split(',').map(x => x.trim()).filter(Boolean)
-    if (bag.length < 2) continue
+    // Pemisah antarsubtes bebas (koma, spasi, titik dua, titik koma), jadi "numerik:1-24: verbal:25-49 penalaran:50-80" tetap terbaca tiga subtes.
+    const kapital = s => { s = s.trim().replace(/\s+/g, ' '); return s.charAt(0).toUpperCase() + s.slice(1) }
+    const rr = [...a.subtes.matchAll(/([A-Za-z][A-Za-z .&]*?)\s*[:=]?\s*(\d+)\s*-\s*(\d+)/g)]
+    const cc = [...a.subtes.matchAll(/([A-Za-z][A-Za-z .&]*?)\s*[:=]?\s*(\d+)(?!\s*-|\d)/g)]
+    const bag = a.subtes.split(/[,;/\n]+/).map(x => x.trim()).filter(Boolean)
     const inp = document.querySelector(`input.subtes[data-i="${i}"]`)
-    if (bag.every(x => /^[^:]+:\s*\d+\s*-\s*\d+$/.test(x))) {
-      a.rentang = bag.map(x => { const [nm, r] = x.split(':'); const [lo, hi] = r.split('-').map(Number); return [nm.trim(), lo, hi] })
-    } else if (bag.every(x => /^\D+?[\s:=]+\d+$/.test(x))) {
+    if (rr.length < 2 && cc.length < 2 && bag.length < 2) { if (rr.length === 1) a.subtes = kapital(rr[0][1]); continue }
+    if (rr.length >= 2) {
+      a.rentang = rr.map(m => [kapital(m[1]), Number(m[2]), Number(m[3])])
+      inp.value = a.rentang.map(([nm, lo, hi]) => `${nm}:${lo}-${hi}`).join(', ')
+    } else if (cc.length >= 2) {
       let mulai = 1
-      a.rentang = bag.map(x => { const m = x.match(/^(\D+?)[\s:=]+(\d+)$/); const n = Number(m[2]); const r = [m[1].trim(), mulai, mulai + n - 1]; mulai += n; return r })
+      a.rentang = cc.map(m => { const n = Number(m[2]); const r = [kapital(m[1]), mulai, mulai + n - 1]; mulai += n; return r })
       inp.value = a.rentang.map(([nm, lo, hi]) => `${nm}:${lo}-${hi}`).join(', ')
     } else if (bag.every(x => !/\d/.test(x)) && a.maks % bag.length === 0) {
       const n = a.maks / bag.length
@@ -274,16 +280,13 @@ $('tarik').onclick = async () => {
     if (tpa.length) {
       const sub = {}, per = new Map(P.map(p => [p.id, { username: p.username, nama: p.nama, benar: {} }]))
       for (const a of tpa) {
-        const rentang = a.rentang
-        if (!rentang) {
-          const nm = a.subtes || 'TPA'
-          sub[nm] = (sub[nm] || 0) + a.maks
-          ;(await nilaiKuis(a)).forEach((r, i) => { if (r) { const o = per.get(P[i].id).benar; o[nm] = (o[nm] || 0) + Math.round(r.nilai * 100) / 100 } })
-          continue
-        }
-        // Beberapa subtes dalam satu kuis: jumlah nilai per nomor soal sesuai rentang.
-        for (const [nm, lo, hi] of rentang) sub[nm] = (sub[nm] || 0) + (hi - lo + 1)
-        ;(await nilaiKuis(a, { perslot: 1 })).forEach((r, i) => {
+        // Satu subtes = satu rentang yang mencakup semua soal kuis, supaya bobot soal (misal 0,5) ikut dinormalkan.
+        // Jumlah soalnya diambil dari banyak slot yang terbaca, bukan dari nilai maks kuis.
+        const rentang = a.rentang || [[a.subtes || 'TPA', 1, 1e9]]
+        const hasil = await nilaiKuis(a, { perslot: 1 })
+        if (a.rentang) for (const [nm, lo, hi] of rentang) sub[nm] = (sub[nm] || 0) + (hi - lo + 1)
+        else { const nm = rentang[0][0], n = Math.max(0, ...hasil.map(r => r?.slot?.length || 0)); sub[nm] = (sub[nm] || 0) + (n || a.maks) }
+        hasil.forEach((r, i) => {
           if (!r) return
           // Nilai per soal: pakai mark bila ada; bila disembunyikan, turunkan dari status soal.
           const nilaiSoal = x => {
