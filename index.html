@@ -252,7 +252,8 @@ $('tarik').onclick = async () => {
   const P = info.peserta.map(p => ({ ...p, username: p.username || `id${p.id}` }))
   if (new Set(P.map(p => p.username)).size !== P.length) return ($('tarik').disabled = false, status('Ada username peserta yang kembar, rekap dihentikan supaya nilai tidak tercampur.', 'galat'))
   const byId = new Map(P.map(p => [p.id, p]))
-  const cfg = { batch: $('batch').value.trim() || info.grup.nama, jk, kelompok }
+  // Nilai TPA dilaporkan dengan 2 desimal, sama seperti yang dimasukkan ke sistem.
+  const cfg = { batch: $('batch').value.trim() || info.grup.nama, jk, kelompok, desimal: { 'TPA ': 2 } }
   const tes = [], catatan = []
   try {
     // Kuis: satu permintaan per peserta per kuis.
