@@ -168,14 +168,14 @@ $('baca').onclick = async () => {
   let cf = 0
   for (const a of akt) {
     if (a.jenis === 'cfit') a.subtes = String(++cf)
-    if (a.jenis === 'tpa') a.subtes = tebakSubtes(a)
+    if (a.jenis === 'tpa') { let simpan = null; try { simpan = localStorage.getItem('tpaSusunan:' + a.id) } catch {} ; a.subtes = simpan || tebakSubtes(a) }
   }
   info.akt = akt
   $('tabAkt').innerHTML = '<tr><th>Bagian</th><th>Aktivitas</th><th>Info</th><th>Jenis</th><th>Subtes / catatan</th></tr>' + akt.map((a, i) => `
     <tr><td>${esc(a.bagian)}</td><td>${esc(a.nama)}</td>
     <td>${a.tipe === 'kuis' ? `kuis, maks ${a.maks}${a.menit ? `, ${a.menit} menit` : ''}` : `feedback, ${a.butir ?? '?'} butir, ${a.pengisi ?? 0} pengisi`}</td>
     <td><select data-i="${i}" class="jenis">${JENIS.map(j => `<option ${j === a.jenis ? 'selected' : ''}>${j}</option>`).join('')}</select></td>
-    <td><input data-i="${i}" class="subtes" value="${esc(a.subtes || '')}" placeholder="${a.jenis === 'cfit' ? 'nomor subtes 1-4' : a.jenis === 'tpa' ? 'nama subtes, atau Verbal:1-15, Numerik:16-30' : ''}"></td></tr>`).join('')
+    <td><input data-i="${i}" class="subtes" value="${esc(a.subtes || '')}" placeholder="${a.jenis === 'cfit' ? 'nomor subtes 1-4' : a.jenis === 'tpa' ? 'satu subtes: Penalaran. Beberapa: Verbal 20, Numerik 15' : ''}"></td></tr>`).join('')
   for (const p of info.peserta) {
     if (p.jk) { p.jkIsi = p.jk.jk; p.jkSumber = p.jk.sumber }
     else { const g = tebakJk(p.nama); p.jkIsi = g; p.jkSumber = g ? 'tebakan dari nama, cek' : 'belum diketahui' }
@@ -207,22 +207,29 @@ $('tarik').onclick = async () => {
     if (!(k >= 0 && k < 4)) return status(`Isi nomor subtes CFIT 1-4 untuk "${a.nama}".`, 'galat')
     if (a.maks !== CFIT_MAKS[k]) return status(`"${a.nama}" maks ${a.maks}, seharusnya ${CFIT_MAKS[k]} untuk subtes ${k + 1}. Cek nomor subtes.`, 'galat')
   }
-  // TPA dengan beberapa subtes dalam satu kuis: "Verbal:1-15, Numerik:16-30, Penalaran:31-45".
+  // TPA dengan beberapa subtes dalam satu kuis. Bisa ditulis sebagai jumlah soal berurutan
+  // ("Verbal 20, Numerik 15, Penalaran 15") atau rentang ("Verbal:1-20, ..."). Susunan disimpan per kuis.
   for (const [i, a] of akt.entries()) {
     if (a.jenis !== 'tpa') continue
     const bag = a.subtes.split(',').map(x => x.trim()).filter(Boolean)
     if (bag.length < 2) continue
+    const inp = document.querySelector(`input.subtes[data-i="${i}"]`)
     if (bag.every(x => /^[^:]+:\s*\d+\s*-\s*\d+$/.test(x))) {
       a.rentang = bag.map(x => { const [nm, r] = x.split(':'); const [lo, hi] = r.split('-').map(Number); return [nm.trim(), lo, hi] })
-      const total = a.rentang.reduce((t, [, lo, hi]) => t + hi - lo + 1, 0)
-      if (total !== a.maks) return status(`"${a.nama}": rentang soal mencakup ${total} soal, padahal kuis bernilai maks ${a.maks}. Periksa rentangnya.`, 'galat')
-      continue
+    } else if (bag.every(x => /^\D+?[\s:=]+\d+$/.test(x))) {
+      let mulai = 1
+      a.rentang = bag.map(x => { const m = x.match(/^(\D+?)[\s:=]+(\d+)$/); const n = Number(m[2]); const r = [m[1].trim(), mulai, mulai + n - 1]; mulai += n; return r })
+      inp.value = a.rentang.map(([nm, lo, hi]) => `${nm}:${lo}-${hi}`).join(', ')
+    } else if (bag.every(x => !/\d/.test(x)) && a.maks % bag.length === 0) {
+      const n = a.maks / bag.length
+      inp.value = bag.map((nm, k) => `${nm}:${k * n + 1}-${(k + 1) * n}`).join(', ')
+      return status(`"${a.nama}": rentang soal saya isi dibagi rata (${inp.value}). Cocokkan dengan jumlah soal tiap bagian di Moodle, ubah bila perlu, lalu klik Tarik lagi. Susunan ini diingat untuk kuis ini.`, 'galat')
+    } else {
+      return status(`"${a.nama}" (${a.maks} soal): tulis jumlah soal tiap subtes berurutan, misal Verbal 20, Numerik 15, Penalaran 15.`, 'galat')
     }
-    if (bag.some(x => x.includes(':')) || a.maks % bag.length) return status(`"${a.nama}": tulis rentang nomor soal tiap subtes, misal Verbal:1-15, Numerik:16-30, Penalaran:31-45.`, 'galat')
-    const n = a.maks / bag.length
-    const usul = bag.map((nm, k) => `${nm}:${k * n + 1}-${(k + 1) * n}`).join(', ')
-    document.querySelector(`input.subtes[data-i="${i}"]`).value = usul
-    return status(`"${a.nama}": saya isi rentang soal dibagi rata (${usul}). Cocokkan dengan susunan soal di Moodle, ubah bila perlu, lalu klik Tarik lagi.`, 'galat')
+    const total = a.rentang.reduce((t, [, lo, hi]) => t + hi - lo + 1, 0)
+    if (total !== a.maks) return status(`"${a.nama}": jumlah soal subtes ${total}, padahal kuis berisi ${a.maks} soal. Periksa lagi.`, 'galat')
+    try { localStorage.setItem('tpaSusunan:' + a.id, inp.value) } catch {}
   }
   for (const j of ['kraepelin', 'papi', 'hexaco', 'holland', 'msdt', 'bee'])
     if (pakai.filter(a => a.jenis === j).length > 1) return status(`Ada lebih dari satu aktivitas berjenis ${j}. Pilih satu, sisanya "lewati".`, 'galat')
