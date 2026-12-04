@@ -282,7 +282,10 @@ $('tarik').onclick = async () => {
         for (const [nm, lo, hi] of rentang) sub[nm] = (sub[nm] || 0) + (hi - lo + 1)
         ;(await nilaiKuis(a, { perslot: 1 })).forEach((r, i) => {
           if (!r) return
-          if (r.slot.some(x => x.mark === null || Number.isNaN(x.mark))) throw new Error(`Nilai per soal "${a.nama}" tidak terbaca. Aktifkan tampilan nilai (Marks) di opsi review kuis.`)
+          // Soal yang tidak dijawab bisa tanpa nilai; dihitung 0. Galat hanya bila tidak ada satu pun nilai.
+          const ada = r.slot.filter(x => x.mark !== null && !Number.isNaN(x.mark))
+          if (!ada.length) throw new Error(`Nilai per soal "${a.nama}" tidak terbaca untuk ${P[i].nama}. Aktifkan tampilan nilai (Marks) di opsi review kuis.`)
+          r.slot.forEach(x => { if (x.mark === null || Number.isNaN(x.mark)) x.mark = 0 })
           const o = per.get(P[i].id).benar
           for (const [nm, lo, hi] of rentang) o[nm] = (o[nm] || 0) + r.slot.filter(x => x.slot >= lo && x.slot <= hi).reduce((t, x) => t + x.mark, 0)
         })
