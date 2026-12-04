@@ -26,7 +26,9 @@
   th { background: #eef2f7; }
   td select, td input { padding: 3px 5px; font-size: 13px; }
   .gulir { overflow-x: auto; }
-  #status { margin-top: 12px; white-space: pre-wrap; font-size: 13px; }
+  #status { position: sticky; bottom: 0; margin-top: 12px; padding: 10px 14px; white-space: pre-wrap; font-size: 14px;
+    background: #fff; border: 1px solid var(--garis); border-radius: 8px; box-shadow: 0 -2px 8px rgba(0,0,0,.06); }
+  #status:empty { display: none; }
   .galat { color: var(--merah); }
   .ok { color: var(--hijau); }
   .catatan { font-size: 13px; color: var(--pudar); }
@@ -201,6 +203,9 @@ $('baca').onclick = async () => {
 }
 
 $('tarik').onclick = async () => {
+  // Hasil lama disembunyikan dulu supaya jelas bahwa yang tampil berikutnya hasil tarikan baru.
+  $('langkah3').hidden = true
+  batch = null
   const akt = info.akt.map((a, i) => ({ ...a, jenis: document.querySelector(`select.jenis[data-i="${i}"]`).value, subtes: document.querySelector(`input.subtes[data-i="${i}"]`).value.trim() }))
   const jk = {}
   info.peserta.forEach((p, i) => { const v = document.querySelector(`select.jk[data-i="${i}"]`).value; if (v) jk[p.username] = v })
