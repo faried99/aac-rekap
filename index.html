@@ -311,13 +311,16 @@ $('tarik').onclick = async () => {
 
 function header() {
   const pakaiKel = Object.keys(batch.cfg.kelompok || {}).length > 0
-  const h1 = ['Nama Peserta'].concat(pakaiKel ? ['Kelompok'] : []), h3 = [...h1]
+  const h1 = ['Username', 'Nama Peserta'].concat(pakaiKel ? ['Kelompok'] : []), h3 = [...h1]
   for (const [g, subs] of batch.laporan) subs.forEach(([lab], j) => { h1.push(j ? '' : g); h3.push(lab) })
   return { h1, h3, pakaiKel }
 }
 
+// Baris laporan dengan username di depan; urutan baris sama dengan rekap.rows (keduanya dari urutan()).
+const barisLengkap = () => batch.baris.map((r, i) => [batch.rekap.rows[i][0], ...r])
+
 function tampil() {
-  const { h1, h3 } = header(), rows = batch.baris
+  const { h1, h3 } = header(), rows = barisLengkap()
   $('tabHasil').innerHTML = `<tr>${h1.map(x => `<th>${esc(x)}</th>`).join('')}</tr><tr>${h3.map(x => `<th>${esc(x)}</th>`).join('')}</tr>`
     + rows.map(r => `<tr>${r.map(x => `<td>${esc(typeof x === 'string' && x.length > 120 ? x.slice(0, 120) + '…' : x)}</td>`).join('')}</tr>`).join('')
   $('tabVal').innerHTML = '<tr><th>Tes</th><th>Username</th><th>Nama</th><th>Temuan</th></tr>'
@@ -335,12 +338,12 @@ async function simpan(wb, nama) {
 
 $('unduhHasil').onclick = async () => {
   const wb = new ExcelJS.Workbook(), ws = wb.addWorksheet(`Hasil Asesmen ${batch.cfg.batch}`.slice(0, 31))
-  const { pakaiKel } = header(), rows = batch.baris
+  const { pakaiKel } = header(), rows = barisLengkap()
+  const idn = pakaiKel ? 3 : 2
   const f12 = { name: 'Calibri', size: 12 }, f12b = { ...f12, bold: true }
   const tipis = { style: 'thin' }, garis = { top: tipis, left: tipis, bottom: tipis, right: tipis }
-  ws.getCell(1, 1).value = 'Nama Peserta'; ws.mergeCells(1, 1, 3, 1)
-  let col = 2
-  if (pakaiKel) { ws.getCell(1, 2).value = 'Kelompok'; ws.mergeCells(1, 2, 3, 2); col = 3 }
+  ;['Username', 'Nama Peserta', 'Kelompok'].slice(0, idn).forEach((t, k) => { ws.getCell(1, k + 1).value = t; ws.mergeCells(1, k + 1, 3, k + 1) })
+  let col = idn + 1
   const teks = [], cfitCol = []
   for (const [g, subs] of batch.laporan) {
     ws.getCell(1, col).value = g
@@ -356,15 +359,16 @@ $('unduhHasil').onclick = async () => {
     x.border = garis; x.font = r <= 3 ? f12b : f12
     x.alignment = r <= 3 ? { horizontal: 'center', vertical: 'middle', wrapText: r === 3 }
       : teks.includes(c) ? { wrapText: true, vertical: 'top' }
-      : (c === 1 || (pakaiKel && c === 2)) ? { vertical: 'top' } : { horizontal: 'center', vertical: 'top' }
+      : c <= idn ? { vertical: 'top' } : { horizontal: 'center', vertical: 'top' }
   }
-  ws.getColumn(1).width = 36
-  for (let c = 2; c <= last; c++) ws.getColumn(c).width = 13
-  if (pakaiKel) ws.getColumn(2).width = 30
+  for (let c = 1; c <= last; c++) ws.getColumn(c).width = 13
+  ws.getColumn(1).width = 18
+  ws.getColumn(2).width = 36
+  if (pakaiKel) ws.getColumn(3).width = 30
   cfitCol.forEach(c => ws.getColumn(c).width = 30)
   teks.forEach(c => ws.getColumn(c).width = 60)
   ws.getRow(3).height = 48
-  ws.views = [{ state: 'frozen', xSplit: pakaiKel ? 2 : 1, ySplit: 3 }]
+  ws.views = [{ state: 'frozen', xSplit: idn, ySplit: 3 }]
   await simpan(wb, `Hasil_Asesmen_${namaFile(batch.cfg.batch)}.xlsx`)
 }
 
