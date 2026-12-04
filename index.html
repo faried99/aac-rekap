@@ -300,7 +300,9 @@ $('tarik').onclick = async () => {
           if (Math.abs(total - r.sumgrades) > 0.01) { catatan.push(['TPA', P[i].username, P[i].nama, `"${a.nama}": jumlah nilai per soal (${total}) tidak sama dengan nilai Moodle (${r.sumgrades}); subtes tidak dihitung`]); return }
           r.slot.forEach((x, k) => { x.mark = nilai[k] })
           const o = per.get(P[i].id).benar
-          for (const [nm, lo, hi] of rentang) o[nm] = (o[nm] || 0) + r.slot.filter(x => x.slot >= lo && x.slot <= hi).reduce((t, x) => t + x.mark, 0)
+          // Benar per soal = nilai / nilai maks soal itu, karena bobot soal di Moodle tidak selalu 1.
+          const benarSoal = x => { const m = Number(String(x.maxmark ?? '').replace(',', '.')); return m > 0 ? x.mark / m : x.mark }
+          for (const [nm, lo, hi] of rentang) o[nm] = (o[nm] || 0) + Math.round(r.slot.filter(x => x.slot >= lo && x.slot <= hi).reduce((t, x) => t + benarSoal(x), 0) * 100) / 100
         })
       }
       tes.push({ jenis: 'tpa', subtes: sub, data: [...per.values()].filter(x => Object.keys(x.benar).length) })
