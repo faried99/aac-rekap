@@ -39,7 +39,7 @@
 <body>
 <main>
   <h1>Rekap psikotes dari Moodle</h1>
-  <p style="margin-top:-.5em;color:#666;font-size:.85em">Versi halaman: 4 Des 2026, 17.35</p>
+  <p style="margin-top:-.5em;color:#666;font-size:.85em">Versi halaman: 4 Des 2026, 17.45</p>
   <p class="sub">Menarik jawaban peserta satu grup langsung dari Moodle AAC, mengenali jenis tes, lalu menghitung nilainya dengan rumus AAC.</p>
 
   <fieldset>
@@ -287,6 +287,7 @@ $('tarik').onclick = async () => {
         const hasil = await nilaiKuis(a, { perslot: 1 })
         if (a.rentang) for (const [nm, lo, hi] of rentang) sub[nm] = (sub[nm] || 0) + (hi - lo + 1)
         else { const nm = rentang[0][0], n = Math.max(0, ...hasil.map(r => r?.slot?.length || 0)); sub[nm] = (sub[nm] || 0) + (n || a.maks) }
+        const maksTeramati = Math.max(0, ...hasil.flatMap(r => (r?.slot || []).map(x => Number(x.mark) || 0)))
         hasil.forEach((r, i) => {
           if (!r) return
           // Nilai per soal: pakai mark bila ada; bila disembunyikan, turunkan dari status soal.
@@ -307,8 +308,15 @@ $('tarik').onclick = async () => {
           const o = per.get(P[i].id).benar
           // Benar per soal = nilai / nilai maks soal itu, karena bobot soal di Moodle tidak selalu 1.
           // Bila nilai maks per soal tidak dikirim Moodle, pakai nilai maks rata-rata: total nilai kuis / jumlah soal.
-          const maksRata = a.sumgrades > 0 && r.slot.length ? a.sumgrades / r.slot.length : 1
-          const benarSoal = x => { const m = Number(String(x.maxmark ?? '').replace(',', '.')); return x.mark / (m > 0 ? m : maksRata) }
+          // Total nilai kuis: dari Moodle bila dikirim; bila tidak, dari nilai attempt (sumgrades / nilai berskala x nilai maks kuis);
+          // bila peserta bernilai 0, dari nilai soal tertinggi yang teramati pada peserta lain.
+          const totalKuis = r.grade > 0 && r.sumgrades > 0 ? r.sumgrades / r.grade * a.maks : a.sumgrades > 0 ? a.sumgrades : null
+          const maksRata = totalKuis && r.slot.length ? totalKuis / r.slot.length : (maksTeramati || 1)
+          // Bila maxmark per soal dikirim tapi jumlahnya tidak sama dengan total nilai kuis (misal soal 1 poin diskalakan 0,5), skalakan.
+          const mm = x => Number(String(x.maxmark ?? '').replace(',', '.'))
+          const sumMax = r.slot.every(x => mm(x) > 0) ? r.slot.reduce((t, x) => t + mm(x), 0) : 0
+          const skala = sumMax > 0 && totalKuis ? totalKuis / sumMax : 1
+          const benarSoal = x => { const m = mm(x); return x.mark / (sumMax > 0 ? m * skala : maksRata) }
           for (const [nm, lo, hi] of rentang) o[nm] = (o[nm] || 0) + Math.round(r.slot.filter(x => x.slot >= lo && x.slot <= hi).reduce((t, x) => t + benarSoal(x), 0) * 100) / 100
         })
       }
