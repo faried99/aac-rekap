@@ -39,7 +39,7 @@
 <body>
 <main>
   <h1>Rekap psikotes dari Moodle</h1>
-  <p style="margin-top:-.5em;color:#666;font-size:.85em">Versi halaman: 4 Des 2026, 17.55</p>
+  <p style="margin-top:-.5em;color:#666;font-size:.85em">Versi halaman: 4 Des 2026, 18.30</p>
   <p class="sub">Menarik jawaban peserta satu grup langsung dari Moodle AAC, mengenali jenis tes, lalu menghitung nilainya dengan rumus AAC.</p>
 
   <fieldset>
@@ -71,6 +71,11 @@
     <div id="ringkas"></div>
     <button id="unduhHasil">Unduh Hasil Asesmen (.xlsx)</button>
     <button id="unduhRekap" class="dua">Unduh Rekap rinci (.xlsx)</button>
+    <div id="kotakTpka" hidden>
+      <button id="isiTpka" class="dua">Isi template unggah TPKA (.xlsx)</button>
+      <input id="berkasTpka" type="file" accept=".xlsx" hidden>
+      <p class="catatan">Unduh dulu template nilai dari menu admin pendaftaran.aac.unair.ac.id, lalu pilih berkasnya di sini. Kolom Verbal, Numerik dan Figural diisi menurut ID Registrasi (sama dengan username Moodle). Bentuk berkas tidak diubah, jadi bisa langsung diunggah kembali.</p>
+    </div>
     <h2>Temuan validasi</h2>
     <div class="gulir"><table id="tabVal"></table></div>
     <h2>Pratinjau</h2>
@@ -370,6 +375,7 @@ function tampil() {
   $('tabVal').innerHTML = '<tr><th>Tes</th><th>Username</th><th>Nama</th><th>Temuan</th></tr>'
     + (batch.validasi.length ? batch.validasi.map(r => `<tr>${r.map(x => `<td>${esc(x)}</td>`).join('')}</tr>`).join('') : '<tr><td colspan="4">tidak ada temuan</td></tr>')
   $('ringkas').innerHTML = `<p>${batch.baris.length} peserta, tes: ${batch.laporan.map(l => l[0]).join(', ')}.</p>`
+  $('kotakTpka').hidden = !batch.laporan.some(([g]) => g.trim() === 'TPA')
   $('langkah3').hidden = false
 }
 
@@ -414,6 +420,60 @@ $('unduhHasil').onclick = async () => {
   ws.getRow(3).height = 48
   ws.views = [{ state: 'frozen', xSplit: idn, ySplit: 3 }]
   await simpan(wb, `Hasil_Asesmen_${namaFile(batch.cfg.batch)}.xlsx`)
+}
+
+// Template unggah nilai sistem pendaftaran: baris judul, lalu baris kepala "ID Registrasi | Nama | Verbal | Numerik | Figural".
+// Di sistem pendaftaran subtes Penalaran bernama Figural.
+const PADAN_TPKA = [[/verbal/i, /verbal/i], [/numer|angka/i, /numer|angka/i], [/figur|penalaran|logika|nalar/i, /figur|penalaran|logika|nalar/i]]
+function isiTemplateTpka(ws, batch, rows) {
+  const teks = c => String(c.text ?? '').trim()
+  let hr = 0, kolId = 0
+  for (let r = 1; r <= Math.min(ws.rowCount, 20) && !hr; r++)
+    ws.getRow(r).eachCell((c, k) => { if (/^id\s*registrasi$/i.test(teks(c))) { hr = r; kolId = k } })
+  if (!hr) throw new Error('Kolom "ID Registrasi" tidak ditemukan. Pastikan ini template nilai dari sistem pendaftaran.')
+  // Letak nilai TPA pada baris laporan: setelah username, nama, (kelompok), mengikuti urutan batch.laporan.
+  let off = rows[0].length - batch.laporan.reduce((t, [, subs]) => t + subs.length, 0)
+  const sub = new Map()
+  for (const [g, subs] of batch.laporan) { if (g.trim() === 'TPA') subs.forEach(([lab], j) => sub.set(lab, off + j)); off += subs.length }
+  const pasang = []
+  ws.getRow(hr).eachCell((c, k) => {
+    const t = teks(c), p = PADAN_TPKA.find(([tpl]) => tpl.test(t))
+    if (!p) return
+    const cocok = [...sub.keys()].filter(lab => p[1].test(lab))
+    if (cocok.length !== 1) throw new Error(`Kolom "${t}" di template ${cocok.length ? 'cocok dengan lebih dari satu subtes' : 'tidak punya pasangan'} di rekap (subtes rekap: ${[...sub.keys()].filter(x => x !== 'Rerata').join(', ')}).`)
+    pasang.push([k, sub.get(cocok[0]), t])
+  })
+  if (!pasang.length) throw new Error('Template tidak punya kolom Verbal, Numerik atau Figural.')
+  const perUser = new Map(rows.map(r => [String(r[0]).trim().toLowerCase(), r]))
+  const terpakai = new Set(), tanpaNilai = []
+  let isi = 0
+  for (let r = hr + 1; r <= ws.rowCount; r++) {
+    const id = teks(ws.getRow(r).getCell(kolId)).toLowerCase()
+    if (!id) continue
+    const baris = perUser.get(id)
+    const nilai = baris && pasang.map(([, j]) => baris[j])
+    if (!baris || nilai.some(v => typeof v !== 'number')) { tanpaNilai.push(id); continue }
+    pasang.forEach(([k], n) => { ws.getRow(r).getCell(k).value = nilai[n] })
+    terpakai.add(id); isi++
+  }
+  const diLuar = rows.filter(r => !terpakai.has(String(r[0]).trim().toLowerCase())).map(r => String(r[0]))
+  return { isi, tanpaNilai, diLuar, kolom: pasang.map(p => p[2]) }
+}
+$('isiTpka').onclick = () => $('berkasTpka').click()
+$('berkasTpka').onchange = async e => {
+  const f = e.target.files[0]
+  e.target.value = ''
+  if (!f || !batch) return
+  try {
+    const wb = new ExcelJS.Workbook()
+    await wb.xlsx.load(await f.arrayBuffer())
+    const h = isiTemplateTpka(wb.worksheets[0], batch, barisLengkap())
+    if (!h.isi) throw new Error('Tidak ada ID Registrasi di template yang cocok dengan username di grup ini. Cek apakah template dan grupnya untuk jadwal yang sama.')
+    await simpan(wb, f.name.replace(/\.xlsx$/i, '') + '_terisi.xlsx')
+    status(`Template terisi: ${h.isi} peserta, kolom ${h.kolom.join(', ')}.`
+      + (h.tanpaNilai.length ? `\nTidak diisi karena belum ada nilai lengkap di rekap (dibiarkan seperti semula): ${h.tanpaNilai.join(', ')}` : '')
+      + (h.diLuar.length ? `\nAda di rekap tetapi tidak ada di template: ${h.diLuar.join(', ')}` : ''), h.tanpaNilai.length || h.diLuar.length ? 'galat' : 'ok')
+  } catch (err) { status('Gagal mengisi template: ' + err.message, 'galat') }
 }
 
 $('unduhRekap').onclick = async () => {
