@@ -39,7 +39,7 @@
 <body>
 <main>
   <h1>Rekap psikotes dari Moodle</h1>
-  <p style="margin-top:-.5em;color:#666;font-size:.85em">Versi halaman: 4 Des 2026, 17.50</p>
+  <p style="margin-top:-.5em;color:#666;font-size:.85em">Versi halaman: 4 Des 2026, 17.55</p>
   <p class="sub">Menarik jawaban peserta satu grup langsung dari Moodle AAC, mengenali jenis tes, lalu menghitung nilainya dengan rumus AAC.</p>
 
   <fieldset>
@@ -281,12 +281,16 @@ $('tarik').onclick = async () => {
     if (tpa.length) {
       const sub = {}, per = new Map(P.map(p => [p.id, { username: p.username, nama: p.nama, benar: {} }]))
       for (const a of tpa) {
-        // Satu subtes = satu rentang yang mencakup semua soal kuis, supaya bobot soal (misal 0,5) ikut dinormalkan.
-        // Jumlah soalnya diambil dari banyak slot yang terbaca, bukan dari nilai maks kuis.
-        const rentang = a.rentang || [[a.subtes || 'TPA', 1, 1e9]]
+        // Satu subtes: cukup nilai total kuis (benar = nilai / total nilai kuis x nilai maks), tanpa membaca nilai per soal.
+        if (!a.rentang) {
+          const nm = a.subtes || 'TPA'
+          sub[nm] = (sub[nm] || 0) + a.maks
+          ;(await nilaiKuis(a)).forEach((r, i) => { if (r) { const o = per.get(P[i].id).benar; o[nm] = (o[nm] || 0) + Math.round(r.nilai * 100) / 100 } })
+          continue
+        }
+        const rentang = a.rentang
         const hasil = await nilaiKuis(a, { perslot: 1 })
-        if (a.rentang) for (const [nm, lo, hi] of rentang) sub[nm] = (sub[nm] || 0) + (hi - lo + 1)
-        else { const nm = rentang[0][0], n = Math.max(0, ...hasil.map(r => r?.slot?.length || 0)); sub[nm] = (sub[nm] || 0) + (n || a.maks) }
+        for (const [nm, lo, hi] of rentang) sub[nm] = (sub[nm] || 0) + (hi - lo + 1)
         const maksTeramati = Math.max(0, ...hasil.flatMap(r => (r?.slot || []).map(x => Number(x.mark) || 0)))
         hasil.forEach((r, i) => {
           if (!r) return
