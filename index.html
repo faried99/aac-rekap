@@ -199,7 +199,9 @@ $('baca').onclick = async () => {
   aturJk()
   for (const g of ['L', 'P']) $('kosong' + g).onclick = () => document.querySelectorAll('select.jk').forEach(s => { if (!s.value) s.value = g })
   $('langkah2').hidden = false
-  status(`Grup ${info.grup.nama}: ${info.peserta.length} peserta, ${akt.length} aktivitas di ${info.bagian.length} bagian.`, 'ok')
+  const tanpaUser = info.peserta.filter(p => /^id\d+$/.test(p.username)).length
+  status(`Grup ${info.grup.nama}: ${info.peserta.length} peserta, ${akt.length} aktivitas di ${info.bagian.length} bagian.`
+    + (tanpaUser ? `\nPerhatian: username ${tanpaUser} peserta tidak terbaca. Diagnosa: ${JSON.stringify(info.diag || {})}` : ''), tanpaUser ? 'galat' : 'ok')
 }
 
 $('tarik').onclick = async () => {
@@ -293,7 +295,7 @@ $('tarik').onclick = async () => {
           }
           const nilai = r.slot.map(nilaiSoal)
           // Satu peserta bermasalah tidak menghentikan rekap: ia dilewati untuk tes ini dan dicatat di Temuan validasi.
-          if (nilai.some(v => v === null)) { catatan.push(['TPA', P[i].username, P[i].nama, `nilai per soal "${a.nama}" tidak terbaca; cek apakah peserta benar-benar mengerjakan, atau aktifkan Nilai (Marks) di opsi review kuis`]); return }
+          if (nilai.some(v => v === null)) { catatan.push(['TPA', P[i].username, P[i].nama, `nilai per soal "${a.nama}" tidak terbaca; cek apakah peserta benar-benar mengerjakan, atau aktifkan Nilai (Marks) di opsi review kuis. Diagnosa: ${JSON.stringify(r.diag || {})}`]); return }
           const total = nilai.reduce((t, v) => t + v, 0)
           if (Math.abs(total - r.sumgrades) > 0.01) { catatan.push(['TPA', P[i].username, P[i].nama, `"${a.nama}": jumlah nilai per soal (${total}) tidak sama dengan nilai Moodle (${r.sumgrades}); subtes tidak dihitung`]); return }
           r.slot.forEach((x, k) => { x.mark = nilai[k] })
