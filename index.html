@@ -306,7 +306,10 @@ $('tarik').onclick = async () => {
           for (const [nm, lo, hi] of rentang) o[nm] = (o[nm] || 0) + Math.round(r.slot.filter(x => x.slot >= lo && x.slot <= hi).reduce((t, x) => t + benarSoal(x), 0) * 100) / 100
         })
       }
-      tes.push({ jenis: 'tpa', subtes: sub, data: [...per.values()].filter(x => Object.keys(x.benar).length) })
+      // Urutan baku di laporan: Verbal, Numerik, Penalaran, lalu subtes lain; Rerata selalu terakhir.
+      const urut = nm => { const t = nm.toLowerCase(); return /verbal/.test(t) ? 0 : /numer/.test(t) ? 1 : /penalaran|logika|nalar/.test(t) ? 2 : 3 }
+      const subUrut = Object.fromEntries(Object.keys(sub).sort((x, y) => urut(x) - urut(y)).map(k => [k, sub[k]]))
+      tes.push({ jenis: 'tpa', subtes: subUrut, data: [...per.values()].filter(x => Object.keys(x.benar).length) })
     }
     for (const a of pakai.filter(x => x.tipe === 'feedback')) {
       status(`${a.nama}: membaca jawaban…`)
