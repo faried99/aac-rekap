@@ -1,0 +1,316 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rekap Psikotes dari Moodle · AAC</title>
+<style>
+  :root { --tinta: #1f2937; --pudar: #6b7280; --garis: #d1d5db; --latar: #f8fafc; --aksen: #1d4ed8; --merah: #b91c1c; --hijau: #15803d; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--tinta); background: var(--latar); }
+  main { max-width: 1080px; margin: 0 auto; padding: 20px 16px 60px; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  h2 { font-size: 16px; margin: 28px 0 8px; }
+  p.sub { color: var(--pudar); margin: 0 0 20px; }
+  fieldset { border: 1px solid var(--garis); border-radius: 8px; background: #fff; padding: 14px 16px; margin: 0 0 14px; }
+  legend { font-weight: 600; padding: 0 6px; }
+  label { display: block; font-size: 13px; color: var(--pudar); margin: 8px 0 2px; }
+  input, select, textarea { font: inherit; padding: 7px 9px; border: 1px solid var(--garis); border-radius: 6px; width: 100%; background: #fff; }
+  textarea { min-height: 64px; }
+  .baris { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 0 14px; }
+  button { font: inherit; font-weight: 600; padding: 9px 16px; border-radius: 6px; border: 1px solid var(--aksen); background: var(--aksen); color: #fff; cursor: pointer; margin: 12px 8px 0 0; }
+  button.dua { background: #fff; color: var(--aksen); }
+  button:disabled { opacity: .5; cursor: default; }
+  table { border-collapse: collapse; width: 100%; background: #fff; font-size: 13px; }
+  th, td { border: 1px solid var(--garis); padding: 5px 7px; text-align: left; vertical-align: top; }
+  th { background: #eef2f7; }
+  td select, td input { padding: 3px 5px; font-size: 13px; }
+  .gulir { overflow-x: auto; }
+  #status { margin-top: 12px; white-space: pre-wrap; font-size: 13px; }
+  .galat { color: var(--merah); }
+  .ok { color: var(--hijau); }
+  .catatan { font-size: 13px; color: var(--pudar); }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Rekap psikotes dari Moodle</h1>
+  <p class="sub">Menarik jawaban peserta satu grup langsung dari Moodle AAC, mengenali jenis tes, lalu menghitung nilainya dengan rumus AAC.</p>
+
+  <fieldset>
+    <legend>1. Pilih kelas dan grup</legend>
+    <div class="baris">
+      <div><label for="kunci">Kunci rekap</label><input id="kunci" type="password" autocomplete="current-password"></div>
+      <div><label for="course">ID kursus Moodle</label><input id="course" value="6" inputmode="numeric"></div>
+      <div><label for="grup">Nama grup peserta</label><input id="grup" placeholder="misal 2026nsm_des"></div>
+      <div><label for="batch">Nama batch untuk laporan</label><input id="batch" placeholder="misal NSM"></div>
+    </div>
+    <label for="kelompok">Kelompok dari awalan username (opsional, satu per baris)</label>
+    <textarea id="kelompok" placeholder="af=Accounting &amp; Finance&#10;oa=Operational &amp; Administration"></textarea>
+    <button id="baca">Baca tes</button>
+  </fieldset>
+
+  <section id="langkah2" hidden>
+    <h2>2. Periksa jenis tes dan JK peserta</h2>
+    <p class="catatan">Jenis tes ditebak dari nilai maksimal, batas waktu, dan jumlah butir. Ubah bila keliru. Pilih "lewati" untuk aktivitas yang tidak direkap.</p>
+    <div class="gulir"><table id="tabAkt"></table></div>
+    <h2>Peserta</h2>
+    <p class="catatan">JK dipakai untuk batas norma HEXACO. Moodle tidak menyimpan JK, jadi isi di sini.</p>
+    <div class="gulir"><table id="tabPes"></table></div>
+    <button id="tarik">Tarik dan hitung nilai</button>
+  </section>
+
+  <section id="langkah3" hidden>
+    <h2>3. Hasil</h2>
+    <div id="ringkas"></div>
+    <button id="unduhHasil">Unduh Hasil Asesmen (.xlsx)</button>
+    <button id="unduhRekap" class="dua">Unduh Rekap rinci (.xlsx)</button>
+    <h2>Temuan validasi</h2>
+    <div class="gulir"><table id="tabVal"></table></div>
+    <h2>Pratinjau</h2>
+    <div class="gulir"><table id="tabHasil"></table></div>
+  </section>
+
+  <div id="status"></div>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
+<script type="module">
+// Halaman ini tidak memuat kunci atau norma tes; penghitungan nilai dilakukan fungsi Supabase.
+const CFIT_MAKS = [13, 14, 13, 10]
+
+const $ = id => document.getElementById(id)
+const JENIS = ['lewati', 'cfit', 'tpa', 'kraepelin', 'papi', 'hexaco', 'holland', 'msdt', 'bee']
+let info = null, batch = null
+
+try { $('kunci').value = sessionStorage.getItem('rekapKunci') || '' } catch {}
+const status = (msg, cls = '') => { $('status').className = cls; $('status').textContent = msg }
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
+
+// Fungsi penarik berjalan di Supabase Edge Function proyek aac-iams.
+const API = 'https://edxwazatadbynwxmtuud.supabase.co/functions/v1/moodle-tarik'
+async function api(params, body) {
+  const opt = { headers: { 'x-rekap-kunci': $('kunci').value } }
+  if (body) Object.assign(opt, { method: 'POST', body: JSON.stringify(body), headers: { ...opt.headers, 'content-type': 'application/json' } })
+  const res = await fetch(API + '?' + new URLSearchParams(params), opt)
+  const data = await res.json().catch(() => ({ error: `HTTP ${res.status}` }))
+  if (!res.ok || data.error) throw new Error(data.error || `HTTP ${res.status}`)
+  return data
+}
+
+async function pool(items, n, fn) {
+  const out = new Array(items.length); let i = 0
+  await Promise.all(Array.from({ length: Math.min(n, items.length) }, async () => { while (i < items.length) { const k = i++; out[k] = await fn(items[k], k) } }))
+  return out
+}
+
+function tebakSubtes(a) {
+  const s = (a.nama + ' ' + a.keterangan).toLowerCase()
+  for (const w of ['Penalaran', 'Numerik', 'Verbal', 'Angka', 'Figural', 'Logika']) if (s.includes(w.toLowerCase())) return w
+  return 'TPA'
+}
+
+$('baca').onclick = async () => {
+  try { sessionStorage.setItem('rekapKunci', $('kunci').value) } catch {}
+  $('langkah2').hidden = true; $('langkah3').hidden = true
+  status('Membaca kursus dan grup di Moodle…')
+  try {
+    info = await api({ aksi: 'daftar', course: $('course').value.trim(), grup: $('grup').value.trim() })
+  } catch (e) { return status('Gagal: ' + e.message, 'galat') }
+  if (!$('batch').value.trim()) $('batch').value = info.grup.nama
+  const akt = info.bagian.flatMap(b => b.aktivitas.map(a => ({ ...a, bagian: b.nama })))
+  let cf = 0
+  for (const a of akt) {
+    if (a.jenis === 'cfit') a.subtes = String(++cf)
+    if (a.jenis === 'tpa') a.subtes = tebakSubtes(a)
+  }
+  info.akt = akt
+  $('tabAkt').innerHTML = '<tr><th>Bagian</th><th>Aktivitas</th><th>Info</th><th>Jenis</th><th>Subtes / catatan</th></tr>' + akt.map((a, i) => `
+    <tr><td>${esc(a.bagian)}</td><td>${esc(a.nama)}</td>
+    <td>${a.tipe === 'kuis' ? `kuis, maks ${a.maks}${a.menit ? `, ${a.menit} menit` : ''}` : `feedback, ${a.butir ?? '?'} butir, ${a.pengisi ?? 0} pengisi`}</td>
+    <td><select data-i="${i}" class="jenis">${JENIS.map(j => `<option ${j === a.jenis ? 'selected' : ''}>${j}</option>`).join('')}</select></td>
+    <td><input data-i="${i}" class="subtes" value="${esc(a.subtes || '')}" placeholder="${a.jenis === 'cfit' ? 'nomor subtes 1-4' : a.jenis === 'tpa' ? 'nama subtes, atau Verbal:1-15, Numerik:16-30' : ''}"></td></tr>`).join('')
+  $('tabPes').innerHTML = '<tr><th>Username</th><th>Nama</th><th>JK</th></tr>' + info.peserta.map((p, i) => `
+    <tr><td>${esc(p.username)}</td><td>${esc(p.nama)}</td>
+    <td><select data-i="${i}" class="jk"><option value="">?</option><option>L</option><option>P</option></select></td></tr>`).join('')
+  $('langkah2').hidden = false
+  status(`Grup ${info.grup.nama}: ${info.peserta.length} peserta, ${akt.length} aktivitas di ${info.bagian.length} bagian.`, 'ok')
+}
+
+$('tarik').onclick = async () => {
+  const akt = info.akt.map((a, i) => ({ ...a, jenis: document.querySelector(`select.jenis[data-i="${i}"]`).value, subtes: document.querySelector(`input.subtes[data-i="${i}"]`).value.trim() }))
+  const jk = {}
+  info.peserta.forEach((p, i) => { const v = document.querySelector(`select.jk[data-i="${i}"]`).value; if (v) jk[p.username] = v })
+  const kelompok = {}
+  for (const l of $('kelompok').value.split('\n')) { const k = l.indexOf('='); if (k > 0) kelompok[l.slice(0, k).trim()] = l.slice(k + 1).trim() }
+  const pakai = akt.filter(a => a.jenis !== 'lewati')
+  const cfit = pakai.filter(a => a.jenis === 'cfit')
+  if (cfit.length && cfit.length !== 4) return status('CFIT harus tepat 4 aktivitas (subtes 1-4).', 'galat')
+  for (const a of cfit) {
+    const k = Number(a.subtes) - 1
+    if (!(k >= 0 && k < 4)) return status(`Isi nomor subtes CFIT 1-4 untuk "${a.nama}".`, 'galat')
+    if (a.maks !== CFIT_MAKS[k]) return status(`"${a.nama}" maks ${a.maks}, seharusnya ${CFIT_MAKS[k]} untuk subtes ${k + 1}. Cek nomor subtes.`, 'galat')
+  }
+  // TPA dengan beberapa subtes dalam satu kuis: "Verbal:1-15, Numerik:16-30, Penalaran:31-45".
+  for (const [i, a] of akt.entries()) {
+    if (a.jenis !== 'tpa') continue
+    const bag = a.subtes.split(',').map(x => x.trim()).filter(Boolean)
+    if (bag.length < 2) continue
+    if (bag.every(x => /^[^:]+:\s*\d+\s*-\s*\d+$/.test(x))) {
+      a.rentang = bag.map(x => { const [nm, r] = x.split(':'); const [lo, hi] = r.split('-').map(Number); return [nm.trim(), lo, hi] })
+      const total = a.rentang.reduce((t, [, lo, hi]) => t + hi - lo + 1, 0)
+      if (total !== a.maks) return status(`"${a.nama}": rentang soal mencakup ${total} soal, padahal kuis bernilai maks ${a.maks}. Periksa rentangnya.`, 'galat')
+      continue
+    }
+    if (bag.some(x => x.includes(':')) || a.maks % bag.length) return status(`"${a.nama}": tulis rentang nomor soal tiap subtes, misal Verbal:1-15, Numerik:16-30, Penalaran:31-45.`, 'galat')
+    const n = a.maks / bag.length
+    const usul = bag.map((nm, k) => `${nm}:${k * n + 1}-${(k + 1) * n}`).join(', ')
+    document.querySelector(`input.subtes[data-i="${i}"]`).value = usul
+    return status(`"${a.nama}": saya isi rentang soal dibagi rata (${usul}). Cocokkan dengan susunan soal di Moodle, ubah bila perlu, lalu klik Tarik lagi.`, 'galat')
+  }
+  for (const j of ['kraepelin', 'papi', 'hexaco', 'holland', 'msdt', 'bee'])
+    if (pakai.filter(a => a.jenis === j).length > 1) return status(`Ada lebih dari satu aktivitas berjenis ${j}. Pilih satu, sisanya "lewati".`, 'galat')
+
+  $('tarik').disabled = true
+  const P = info.peserta.map(p => ({ ...p, username: p.username || `id${p.id}` }))
+  if (new Set(P.map(p => p.username)).size !== P.length) return ($('tarik').disabled = false, status('Ada username peserta yang kembar, rekap dihentikan supaya nilai tidak tercampur.', 'galat'))
+  const byId = new Map(P.map(p => [p.id, p]))
+  const cfg = { batch: $('batch').value.trim() || info.grup.nama, jk, kelompok }
+  const tes = []
+  try {
+    // Kuis: satu permintaan per peserta per kuis.
+    const nilaiKuis = async (a, extra = {}) => {
+      let done = 0
+      return pool(P, 4, async p => {
+        const r = await api({ aksi: 'kuis', quizid: a.id, userid: p.id, ...extra })
+        status(`${a.nama}: ${++done}/${P.length} peserta`)
+        return r.ada ? { ...r, nilai: a.sumgrades ? r.sumgrades / a.sumgrades * a.maks : r.sumgrades } : null
+      })
+    }
+    if (cfit.length) {
+      const st = P.map(p => ({ username: p.username, nama: p.nama, st: [null, null, null, null] }))
+      for (const a of cfit) (await nilaiKuis(a)).forEach((r, i) => { if (r) st[i].st[Number(a.subtes) - 1] = Math.round(r.nilai * 100) / 100 })
+      tes.push({ jenis: 'cfit', data: st.filter(s => s.st.some(v => v !== null)) })
+    }
+    const tpa = pakai.filter(a => a.jenis === 'tpa')
+    if (tpa.length) {
+      const sub = {}, per = new Map(P.map(p => [p.id, { username: p.username, nama: p.nama, benar: {} }]))
+      for (const a of tpa) {
+        const rentang = a.rentang
+        if (!rentang) {
+          const nm = a.subtes || 'TPA'
+          sub[nm] = (sub[nm] || 0) + a.maks
+          ;(await nilaiKuis(a)).forEach((r, i) => { if (r) { const o = per.get(P[i].id).benar; o[nm] = (o[nm] || 0) + Math.round(r.nilai * 100) / 100 } })
+          continue
+        }
+        // Beberapa subtes dalam satu kuis: jumlah nilai per nomor soal sesuai rentang.
+        for (const [nm, lo, hi] of rentang) sub[nm] = (sub[nm] || 0) + (hi - lo + 1)
+        ;(await nilaiKuis(a, { perslot: 1 })).forEach((r, i) => {
+          if (!r) return
+          if (r.slot.some(x => x.mark === null || Number.isNaN(x.mark))) throw new Error(`Nilai per soal "${a.nama}" tidak terbaca. Aktifkan tampilan nilai (Marks) di opsi review kuis.`)
+          const o = per.get(P[i].id).benar
+          for (const [nm, lo, hi] of rentang) o[nm] = (o[nm] || 0) + r.slot.filter(x => x.slot >= lo && x.slot <= hi).reduce((t, x) => t + x.mark, 0)
+        })
+      }
+      tes.push({ jenis: 'tpa', subtes: sub, data: [...per.values()].filter(x => Object.keys(x.benar).length) })
+    }
+    for (const a of pakai.filter(x => x.tipe === 'feedback')) {
+      status(`${a.nama}: membaca jawaban…`)
+      const r = await api({ aksi: 'feedback', feedbackid: a.id, groupid: info.grup.id })
+      const data = r.pengisi.filter(x => byId.has(x.userid)).map(x => ({ ...byId.get(x.userid), jawab: x.jawab }))
+      tes.push({ jenis: a.jenis, data, n: a.jenis === 'bee' ? data[0]?.jawab.length || 4 : undefined })
+    }
+    const kr = pakai.find(a => a.jenis === 'kraepelin')
+    if (kr) {
+      const hasil = await nilaiKuis(kr, { kraepelin: 1 })
+      const data = hasil.map((r, i) => r && { username: P[i].username, nama: P[i].nama, nilai: Math.round(r.nilai * 100) / 100, maks: kr.maks, lajur: r.lajur }).filter(Boolean)
+      if (data.length) tes.push({ jenis: 'kraepelin', data })
+    }
+    status('Menghitung nilai…')
+    batch = await api({ aksi: 'hitung' }, { cfg, tes })
+  } catch (e) { $('tarik').disabled = false; return status('Gagal: ' + e.message, 'galat') }
+  $('tarik').disabled = false
+  tampil()
+  status(`Selesai. ${batch.baris.length} peserta dinilai, ${batch.validasi.length} temuan validasi.`, 'ok')
+}
+
+function header() {
+  const pakaiKel = Object.keys(batch.cfg.kelompok || {}).length > 0
+  const h1 = ['Nama Peserta'].concat(pakaiKel ? ['Kelompok'] : []), h3 = [...h1]
+  for (const [g, subs] of batch.laporan) subs.forEach(([lab], j) => { h1.push(j ? '' : g); h3.push(lab) })
+  return { h1, h3, pakaiKel }
+}
+
+function tampil() {
+  const { h1, h3 } = header(), rows = batch.baris
+  $('tabHasil').innerHTML = `<tr>${h1.map(x => `<th>${esc(x)}</th>`).join('')}</tr><tr>${h3.map(x => `<th>${esc(x)}</th>`).join('')}</tr>`
+    + rows.map(r => `<tr>${r.map(x => `<td>${esc(typeof x === 'string' && x.length > 120 ? x.slice(0, 120) + '…' : x)}</td>`).join('')}</tr>`).join('')
+  $('tabVal').innerHTML = '<tr><th>Tes</th><th>Username</th><th>Nama</th><th>Temuan</th></tr>'
+    + (batch.validasi.length ? batch.validasi.map(r => `<tr>${r.map(x => `<td>${esc(x)}</td>`).join('')}</tr>`).join('') : '<tr><td colspan="4">tidak ada temuan</td></tr>')
+  $('ringkas').innerHTML = `<p>${batch.baris.length} peserta, tes: ${batch.laporan.map(l => l[0]).join(', ')}.</p>`
+  $('langkah3').hidden = false
+}
+
+const namaFile = s => s.replace(/\W+/g, '_')
+async function simpan(wb, nama) {
+  const buf = await wb.xlsx.writeBuffer()
+  const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob([buf])), download: nama })
+  a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000)
+}
+
+$('unduhHasil').onclick = async () => {
+  const wb = new ExcelJS.Workbook(), ws = wb.addWorksheet(`Hasil Asesmen ${batch.cfg.batch}`.slice(0, 31))
+  const { pakaiKel } = header(), rows = batch.baris
+  const f12 = { name: 'Calibri', size: 12 }, f12b = { ...f12, bold: true }
+  const tipis = { style: 'thin' }, garis = { top: tipis, left: tipis, bottom: tipis, right: tipis }
+  ws.getCell(1, 1).value = 'Nama Peserta'; ws.mergeCells(1, 1, 3, 1)
+  let col = 2
+  if (pakaiKel) { ws.getCell(1, 2).value = 'Kelompok'; ws.mergeCells(1, 2, 3, 2); col = 3 }
+  const teks = [], cfitCol = []
+  for (const [g, subs] of batch.laporan) {
+    ws.getCell(1, col).value = g
+    ws.mergeCells(1, col, 2, col + subs.length - 1)
+    subs.forEach(([lab], j) => { ws.getCell(3, col + j).value = lab; if (g === 'Behavioral Essay') teks.push(col + j) })
+    if (g === 'CFIT') cfitCol.push(col + 2)
+    col += subs.length
+  }
+  const last = col - 1
+  rows.forEach((r, k) => r.forEach((x, j) => { ws.getCell(k + 4, j + 1).value = x }))
+  for (let r = 1; r <= rows.length + 3; r++) for (let c = 1; c <= last; c++) {
+    const x = ws.getCell(r, c)
+    x.border = garis; x.font = r <= 3 ? f12b : f12
+    x.alignment = r <= 3 ? { horizontal: 'center', vertical: 'middle', wrapText: r === 3 }
+      : teks.includes(c) ? { wrapText: true, vertical: 'top' }
+      : (c === 1 || (pakaiKel && c === 2)) ? { vertical: 'top' } : { horizontal: 'center', vertical: 'top' }
+  }
+  ws.getColumn(1).width = 36
+  for (let c = 2; c <= last; c++) ws.getColumn(c).width = 13
+  if (pakaiKel) ws.getColumn(2).width = 30
+  cfitCol.forEach(c => ws.getColumn(c).width = 30)
+  teks.forEach(c => ws.getColumn(c).width = 60)
+  ws.getRow(3).height = 48
+  ws.views = [{ state: 'frozen', xSplit: pakaiKel ? 2 : 1, ySplit: 3 }]
+  await simpan(wb, `Hasil_Asesmen_${namaFile(batch.cfg.batch)}.xlsx`)
+}
+
+$('unduhRekap').onclick = async () => {
+  const wb = new ExcelJS.Workbook()
+  const sheet = (nama, hdr, rows) => {
+    const ws = wb.addWorksheet(nama)
+    ws.addRow(hdr); rows.forEach(r => ws.addRow(r))
+    ws.getRow(1).eachCell(c => { c.font = { bold: true }; c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFD9E1F2' } } })
+    ws.views = [{ state: 'frozen', ySplit: 1, xSplit: ['Rekap', 'HEXACO_Skor', 'Kraepelin_PerLajur'].includes(nama) ? 2 : 0 }]
+    return ws
+  }
+  sheet('Rekap', batch.rekap.header, batch.rekap.rows).getColumn(2).width = 34
+  for (const [nm, [h, rows]] of Object.entries(batch.detail)) sheet(nm, h, rows)
+  const v = sheet('Validasi', ['Tes', 'Username', 'Nama', 'Temuan'], batch.validasi.length ? batch.validasi : [['-', '-', '-', 'tidak ada temuan']])
+  ;[14, 34, 28, 90].forEach((w, i) => v.getColumn(i + 1).width = w)
+  const k = sheet('Keterangan', [`Batch ${batch.cfg.batch}, rekap web versi ${batch.versi}, ditarik dari Moodle grup ${info.grup.nama}`], batch.ket.map(t => [t]))
+  k.getColumn(1).width = 150
+  await simpan(wb, `Rekap_${namaFile(batch.cfg.batch)}.xlsx`)
+}
+</script>
+</body>
+</html>
