@@ -86,6 +86,25 @@ let info = null, batch = null
 
 try { $('kunci').value = sessionStorage.getItem('rekapKunci') || '' } catch {}
 const status = (msg, cls = '') => { $('status').className = cls; $('status').textContent = msg }
+// Tebakan JK dari nama, hanya untuk penanda yang kuat; selebihnya dibiarkan kosong untuk diisi.
+function tebakJk(nama) {
+  const t = String(nama || '').toLowerCase().replace(/[^a-z\s]/g, ' ').split(/\s+/).filter(Boolean)
+  if (!t.length) return ''
+  const P0 = ['siti', 'dewi', 'putri', 'ayu', 'nurul', 'fitri', 'fitria', 'dian', 'rina', 'rini', 'yuli', 'lilis', 'ratna', 'ratih', 'indah', 'kartika', 'novita', 'wulan', 'maya', 'mega', 'citra', 'nadia', 'aisyah', 'fatimah', 'khadijah', 'annisa', 'anisa', 'nabila', 'intan', 'ika', 'eka', 'endah', 'retno', 'ani', 'tri', 'umi', 'ummi', 'nining', 'sari', 'lestari', 'listiani']
+  const L0 = ['muhammad', 'muhamad', 'mohammad', 'mohamad', 'moh', 'mochammad', 'mochamad', 'achmad', 'ahmad', 'akhmad', 'abdul', 'abdullah', 'agus', 'budi', 'bambang', 'joko', 'eko', 'dwi', 'andi', 'rizky', 'rizki', 'fajar', 'hendra', 'hendro', 'heru', 'yusuf', 'ali', 'imam', 'arif', 'bagus', 'dimas', 'reza', 'ilham', 'hadi', 'slamet', 'wahyu', 'yoga', 'adi', 'aditya', 'rudi', 'rudy', 'teguh', 'sigit', 'iwan', 'irfan']
+  const PS = ['wati', 'ningsih', 'ningrum', 'yanti', 'yani', 'iyah', 'ningtyas', 'rahayu', 'astuti', 'lestari', 'sari', 'putri', 'ayu', 'dewi', 'ani', 'wulandari', 'handayani', 'susanti', 'kurniasih', 'fatimah', 'nisa']
+  const LS = ['anto', 'yanto', 'iyanto', 'ianto', 'wanto', 'udin', 'uddin', 'rudin', 'man', 'wan', 'iawan', 'ullah', 'syah', 'putra', 'saputra', 'pratama', 'nugroho', 'santoso', 'susilo', 'prasetyo', 'setiawan', 'hidayat', 'kurniawan', 'gunawan', 'firmansyah', 'ramadhan']
+  // Nama pertama yang ambigu sengaja tidak dipakai (Eka, Dwi, Tri, Sri, Nur dipakai keduanya).
+  const ambigu = new Set(['eka', 'dwi', 'tri', 'sri', 'nur', 'ika', 'ani'])
+  let skP = 0, skL = 0
+  for (const [i, w] of t.entries()) {
+    if (i === 0 && ambigu.has(w)) continue
+    if (P0.includes(w) || PS.some(x => w.length > x.length + 1 && w.endsWith(x)) || PS.includes(w)) skP++
+    if (L0.includes(w) || LS.some(x => w.length > x.length + 1 && w.endsWith(x)) || LS.includes(w)) skL++
+  }
+  return skP && !skL ? 'P' : skL && !skP ? 'L' : ''
+}
+
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
 
 // Fungsi penarik berjalan di Supabase Edge Function proyek aac-iams.
@@ -131,9 +150,19 @@ $('baca').onclick = async () => {
     <td>${a.tipe === 'kuis' ? `kuis, maks ${a.maks}${a.menit ? `, ${a.menit} menit` : ''}` : `feedback, ${a.butir ?? '?'} butir, ${a.pengisi ?? 0} pengisi`}</td>
     <td><select data-i="${i}" class="jenis">${JENIS.map(j => `<option ${j === a.jenis ? 'selected' : ''}>${j}</option>`).join('')}</select></td>
     <td><input data-i="${i}" class="subtes" value="${esc(a.subtes || '')}" placeholder="${a.jenis === 'cfit' ? 'nomor subtes 1-4' : a.jenis === 'tpa' ? 'nama subtes, atau Verbal:1-15, Numerik:16-30' : ''}"></td></tr>`).join('')
-  $('tabPes').innerHTML = '<tr><th>Username</th><th>Nama</th><th>JK</th></tr>' + info.peserta.map((p, i) => `
-    <tr><td>${esc(p.username)}</td><td>${esc(p.nama)}</td>
-    <td><select data-i="${i}" class="jk"><option value="">?</option><option>L</option><option>P</option></select></td></tr>`).join('')
+  for (const p of info.peserta) {
+    if (p.jk) { p.jkIsi = p.jk.jk; p.jkSumber = p.jk.sumber }
+    else { const g = tebakJk(p.nama); p.jkIsi = g; p.jkSumber = g ? 'tebakan dari nama, cek' : 'belum diketahui' }
+  }
+  const nSumber = s => info.peserta.filter(p => p.jkSumber === s).length
+  $('tabPes').innerHTML = `<tr><td colspan="4" class="catatan">JK: ${nSumber('profil Moodle')} dari profil Moodle, ${nSumber('NIK')} dari NIK,
+      ${nSumber('tebakan dari nama, cek')} tebakan dari nama (kuning, mohon dicek), ${nSumber('belum diketahui')} belum diketahui (merah).
+      <button type="button" class="dua" id="kosongL">Kosong jadi L</button><button type="button" class="dua" id="kosongP">Kosong jadi P</button></td></tr>
+    <tr><th>Username</th><th>Nama</th><th>JK</th><th>Sumber</th></tr>` + info.peserta.map((p, i) => `
+    <tr style="background:${p.jkSumber.startsWith('tebakan') ? '#fef9c3' : p.jkSumber === 'belum diketahui' ? '#fee2e2' : 'transparent'}"><td>${esc(p.username)}</td><td>${esc(p.nama)}</td>
+    <td><select data-i="${i}" class="jk"><option value="">?</option><option ${p.jkIsi === 'L' ? 'selected' : ''}>L</option><option ${p.jkIsi === 'P' ? 'selected' : ''}>P</option></select></td>
+    <td class="catatan">${esc(p.jkSumber)}</td></tr>`).join('')
+  for (const g of ['L', 'P']) $('kosong' + g).onclick = () => document.querySelectorAll('select.jk').forEach(s => { if (!s.value) s.value = g })
   $('langkah2').hidden = false
   status(`Grup ${info.grup.nama}: ${info.peserta.length} peserta, ${akt.length} aktivitas di ${info.bagian.length} bagian.`, 'ok')
 }
