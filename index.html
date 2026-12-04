@@ -252,8 +252,8 @@ $('tarik').onclick = async () => {
   const P = info.peserta.map(p => ({ ...p, username: p.username || `id${p.id}` }))
   if (new Set(P.map(p => p.username)).size !== P.length) return ($('tarik').disabled = false, status('Ada username peserta yang kembar, rekap dihentikan supaya nilai tidak tercampur.', 'galat'))
   const byId = new Map(P.map(p => [p.id, p]))
-  // Nilai TPA dilaporkan dengan 2 desimal, sama seperti yang dimasukkan ke sistem.
-  const cfg = { batch: $('batch').value.trim() || info.grup.nama, jk, kelompok, desimal: { 'TPA ': 2 } }
+  // Nilai TPA dilaporkan apa adanya, tanpa pembulatan.
+  const cfg = { batch: $('batch').value.trim() || info.grup.nama, jk, kelompok, desimal: { 'TPA ': null } }
   const tes = [], catatan = []
   try {
     // Kuis: satu permintaan per peserta per kuis.
@@ -342,7 +342,7 @@ const barisLengkap = () => batch.baris.map((r, i) => [batch.rekap.rows[i][0], ..
 function tampil() {
   const { h1, h3 } = header(), rows = barisLengkap()
   $('tabHasil').innerHTML = `<tr>${h1.map(x => `<th>${esc(x)}</th>`).join('')}</tr><tr>${h3.map(x => `<th>${esc(x)}</th>`).join('')}</tr>`
-    + rows.map(r => `<tr>${r.map(x => `<td>${esc(typeof x === 'string' && x.length > 120 ? x.slice(0, 120) + '…' : x)}</td>`).join('')}</tr>`).join('')
+    + rows.map(r => `<tr>${r.map(x => `<td>${esc(typeof x === 'string' && x.length > 120 ? x.slice(0, 120) + '…' : typeof x === 'number' && !Number.isInteger(x) ? String(Math.round(x * 1000) / 1000) : x)}</td>`).join('')}</tr>`).join('')
   $('tabVal').innerHTML = '<tr><th>Tes</th><th>Username</th><th>Nama</th><th>Temuan</th></tr>'
     + (batch.validasi.length ? batch.validasi.map(r => `<tr>${r.map(x => `<td>${esc(x)}</td>`).join('')}</tr>`).join('') : '<tr><td colspan="4">tidak ada temuan</td></tr>')
   $('ringkas').innerHTML = `<p>${batch.baris.length} peserta, tes: ${batch.laporan.map(l => l[0]).join(', ')}.</p>`
