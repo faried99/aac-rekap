@@ -251,7 +251,7 @@ $('tarik').onclick = async () => {
   if (new Set(P.map(p => p.username)).size !== P.length) return ($('tarik').disabled = false, status('Ada username peserta yang kembar, rekap dihentikan supaya nilai tidak tercampur.', 'galat'))
   const byId = new Map(P.map(p => [p.id, p]))
   const cfg = { batch: $('batch').value.trim() || info.grup.nama, jk, kelompok }
-  const tes = []
+  const tes = [], catatan = []
   try {
     // Kuis: satu permintaan per peserta per kuis.
     const nilaiKuis = async (a, extra = {}) => {
@@ -282,10 +282,21 @@ $('tarik').onclick = async () => {
         for (const [nm, lo, hi] of rentang) sub[nm] = (sub[nm] || 0) + (hi - lo + 1)
         ;(await nilaiKuis(a, { perslot: 1 })).forEach((r, i) => {
           if (!r) return
-          // Soal yang tidak dijawab bisa tanpa nilai; dihitung 0. Galat hanya bila tidak ada satu pun nilai.
-          const ada = r.slot.filter(x => x.mark !== null && !Number.isNaN(x.mark))
-          if (!ada.length) throw new Error(`Nilai per soal "${a.nama}" tidak terbaca untuk ${P[i].nama}. Aktifkan tampilan nilai (Marks) di opsi review kuis.`)
-          r.slot.forEach(x => { if (x.mark === null || Number.isNaN(x.mark)) x.mark = 0 })
+          // Nilai per soal: pakai mark bila ada; bila disembunyikan, turunkan dari status soal.
+          const nilaiSoal = x => {
+            if (x.mark !== null && !Number.isNaN(x.mark)) return x.mark
+            const m = x.maxmark === null || x.maxmark === undefined ? 1 : Number(x.maxmark)
+            if (x.state === 'gradedright') return m
+            if (x.state && /^graded|gaveup|notanswered|todo/.test(x.state) && x.state !== 'gradedpartial') return 0
+            if (x.benarHtml !== null && x.benarHtml !== undefined) return x.benarHtml * m
+            return null
+          }
+          const nilai = r.slot.map(nilaiSoal)
+          // Satu peserta bermasalah tidak menghentikan rekap: ia dilewati untuk tes ini dan dicatat di Temuan validasi.
+          if (nilai.some(v => v === null)) { catatan.push(['TPA', P[i].username, P[i].nama, `nilai per soal "${a.nama}" tidak terbaca; cek apakah peserta benar-benar mengerjakan, atau aktifkan Nilai (Marks) di opsi review kuis`]); return }
+          const total = nilai.reduce((t, v) => t + v, 0)
+          if (Math.abs(total - r.sumgrades) > 0.01) { catatan.push(['TPA', P[i].username, P[i].nama, `"${a.nama}": jumlah nilai per soal (${total}) tidak sama dengan nilai Moodle (${r.sumgrades}); subtes tidak dihitung`]); return }
+          r.slot.forEach((x, k) => { x.mark = nilai[k] })
           const o = per.get(P[i].id).benar
           for (const [nm, lo, hi] of rentang) o[nm] = (o[nm] || 0) + r.slot.filter(x => x.slot >= lo && x.slot <= hi).reduce((t, x) => t + x.mark, 0)
         })
@@ -306,6 +317,7 @@ $('tarik').onclick = async () => {
     }
     status('Menghitung nilai…')
     batch = await api({ aksi: 'hitung' }, { cfg, tes })
+    batch.validasi = catatan.concat(batch.validasi)
   } catch (e) { $('tarik').disabled = false; return status('Gagal: ' + e.message, 'galat') }
   $('tarik').disabled = false
   tampil()
