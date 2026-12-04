@@ -42,12 +42,13 @@
     <legend>1. Pilih kelas dan grup</legend>
     <div class="baris">
       <div><label for="kunci">Kunci rekap</label><input id="kunci" type="password" autocomplete="current-password"></div>
-      <div><label for="course">ID kursus Moodle</label><input id="course" value="6" inputmode="numeric"></div>
-      <div><label for="grup">Nama grup peserta</label><input id="grup" placeholder="misal 2026nsm_des"></div>
+      <div><label for="course">Kelas Moodle</label><select id="course"><option value="">isi kunci dulu, lalu klik Muat kelas</option></select></div>
+      <div><label for="grup">Grup peserta</label><input id="grup" list="daftarGrup" placeholder="pilih atau ketik, misal 2026nsm_des"><datalist id="daftarGrup"></datalist></div>
       <div><label for="batch">Nama batch untuk laporan</label><input id="batch" placeholder="misal NSM"></div>
     </div>
     <label for="kelompok">Kelompok dari awalan username (opsional, satu per baris)</label>
     <textarea id="kelompok" placeholder="af=Accounting &amp; Finance&#10;oa=Operational &amp; Administration"></textarea>
+    <button id="muat" class="dua">Muat kelas</button>
     <button id="baca">Baca tes</button>
   </fieldset>
 
@@ -130,12 +131,37 @@ function tebakSubtes(a) {
   return 'TPA'
 }
 
+$('muat').onclick = async () => {
+  try { sessionStorage.setItem('rekapKunci', $('kunci').value) } catch {}
+  status('Membaca daftar kelas di Moodle…')
+  try {
+    const r = await api({ aksi: 'kursus' })
+    const pilih = (() => { try { return localStorage.getItem('rekapKelas') } catch { return null } })() || '6'
+    $('course').innerHTML = r.kursus.map(c => `<option value="${c.id}" ${String(c.id) === pilih ? 'selected' : ''}>${esc(c.nama)}${c.terlihat ? '' : ' (tersembunyi)'}</option>`).join('')
+    status(`${r.kursus.length} kelas ditemukan. Pilih kelas, lalu pilih grupnya.`, 'ok')
+    await muatGrup()
+  } catch (e) { status('Gagal: ' + e.message, 'galat') }
+}
+async function muatGrup() {
+  const id = $('course').value
+  if (!id) return
+  try { localStorage.setItem('rekapKelas', id) } catch {}
+  $('daftarGrup').innerHTML = ''
+  try {
+    const r = await api({ aksi: 'grup', course: id })
+    $('daftarGrup').innerHTML = r.grup.map(g => `<option value="${esc(g.nama)}">${g.anggota} peserta</option>`).join('')
+    status(`${r.grup.length} grup di kelas ini. Ketik sebagian nama grup untuk mencari.`, 'ok')
+  } catch (e) { status('Gagal membaca grup: ' + e.message, 'galat') }
+}
+$('course').onchange = () => { $('grup').value = ''; muatGrup() }
+
 $('baca').onclick = async () => {
   try { sessionStorage.setItem('rekapKunci', $('kunci').value) } catch {}
   $('langkah2').hidden = true; $('langkah3').hidden = true
   status('Membaca kursus dan grup di Moodle…')
   try {
-    info = await api({ aksi: 'daftar', course: $('course').value.trim(), grup: $('grup').value.trim() })
+    if (!$('course').value) throw new Error('Klik Muat kelas lalu pilih kelasnya dulu.')
+    info = await api({ aksi: 'daftar', course: $('course').value, grup: $('grup').value.trim() })
   } catch (e) { return status('Gagal: ' + e.message, 'galat') }
   if (!$('batch').value.trim()) $('batch').value = info.grup.nama
   const akt = info.bagian.flatMap(b => b.aktivitas.map(a => ({ ...a, bagian: b.nama })))
