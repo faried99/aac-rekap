@@ -1,0 +1,2 @@
+# Preview v0.3 — preparation journey
+Home approved and unchanged. Preparation starts from a new event or resumes a draft in the same browser tab. Four steps: event, course plan, sample participant, existing package builder. Course and participant actions remain simulations; no upload or server mutation. Session storage is for synthetic draft only. UAT pending: complete all four steps, back navigation, resume, invalid group, mobile layout.
