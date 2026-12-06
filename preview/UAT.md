@@ -1,0 +1,3 @@
+# Acceptance checklist — preview v0.2
+Only three main choices on home. One view visible at a time. Back navigation and browser history work. Existing exam builder and recap are reused. No real data or administrative actions in preview.
+UAT tasks: prepare draft event, find course setup, validate sample roster, locate exam package, find monitoring and live score, run grade integrity simulation, locate recap. Record completion rate, time, errors, assistance, and SUS. Proposed targets (not measured): 90% independent completion, SUS >= 80. Test with AAC admins and external supervisors on desktop and mobile. No claim of acceptance until observed.
