@@ -1,0 +1,13 @@
+import assert from 'node:assert/strict';
+import {planEvent,validateRoster,checkGrades,warningIntent} from './core.mjs';
+const event=planEvent({name:'Synthetic',shortname:'TEST_1',groups:['A','B']});
+assert.equal(event.status,'draft');
+assert.throws(()=>planEvent({name:'x',shortname:'x',groups:['A','a']}));
+assert.equal(validateRoster([{code:'1',name:'Test',group:'A'}],event.groups).valid,true);
+assert.equal(validateRoster([{code:'1',name:'Test',group:'C'}],event.groups).valid,false);
+assert.equal(validateRoster([{code:'X',name:'Test',group:'A'},{code:'x',name:'Test',group:'B'}],event.groups).valid,false);
+assert.equal(checkGrades([{id:1,quizId:2}],[{itemId:1,value:0}],[2]).valid,true);
+assert.equal(checkGrades([{id:1,quizId:2,active:false}],[{itemId:1,value:3}],[2]).findings.length,2);
+assert.throws(()=>warningIntent({level:3,previousConfirmed:0,reason:'test',eventId:'e',participantId:'p'}));
+assert.equal(warningIntent({level:1,previousConfirmed:0,reason:'test',eventId:'e',participantId:'p'}).status,'pending_verification');
+console.log('9 assertions passed');
